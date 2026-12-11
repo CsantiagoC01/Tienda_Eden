@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cierre de caja | Tienda El Edén</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./config.js"></script>
+</head>
+<body class="min-h-screen bg-slate-100 text-slate-800">
+  <header id="barra" class="hidden bg-teal-800 text-white shadow"><div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3"><a class="text-lg font-bold" href="./index.html">Tienda El Edén</a><nav class="flex flex-wrap items-center gap-2 text-sm"><a class="rounded px-3 py-2 hover:bg-teal-700" href="./index.html">Caja</a><a class="rounded px-3 py-2 hover:bg-teal-700" href="./inventario.html">Inventario</a><a class="rounded bg-teal-700 px-3 py-2 font-semibold" href="./reportes.html">Cierre de Caja</a><button id="salir" class="rounded bg-white/10 px-3 py-2">Salir</button></nav></div></header>
+  <main id="app" class="mx-auto hidden max-w-7xl space-y-6 p-4 lg:p-6">
+    <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><h1 class="text-2xl font-bold">Cierre de caja</h1><p class="text-sm text-slate-500">Resumen de ventas y medios de pago del día.</p></div><label class="text-sm font-medium">Fecha<input id="fecha" type="date" class="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2"></label></div>
+    <p id="error" class="hidden rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert"></p>
+    <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <article class="rounded-xl bg-white p-4 shadow-sm"><p class="text-sm text-slate-500">Total vendido</p><p id="totalVendido" class="mt-2 text-2xl font-bold text-teal-800">$ 0</p></article>
+      <article class="rounded-xl bg-white p-4 shadow-sm"><p class="text-sm text-slate-500">Ganancia neta estimada</p><p id="ganancia" class="mt-2 text-2xl font-bold text-emerald-700">$ 0</p></article>
+      <article class="rounded-xl bg-white p-4 shadow-sm"><p class="text-sm text-slate-500">Efectivo</p><p id="mEfectivo" class="mt-2 text-xl font-bold">$ 0</p></article>
+      <article class="rounded-xl bg-white p-4 shadow-sm"><p class="text-sm text-slate-500">Nequi</p><p id="mNequi" class="mt-2 text-xl font-bold">$ 0</p></article>
+      <article class="rounded-xl bg-white p-4 shadow-sm"><p class="text-sm text-slate-500">Bancolombia / Datáfono</p><p class="mt-2 text-sm">Bancolombia: <strong id="mBancolombia">$ 0</strong></p><p class="text-sm">Datáfono: <strong id="mDatafono">$ 0</strong></p></article>
+    </section>
+    <section class="rounded-2xl bg-white p-5 shadow-sm"><h2 class="mb-4 text-lg font-bold">Ventas del día</h2><div class="overflow-x-auto"><table class="w-full min-w-[650px] text-left text-sm"><thead class="bg-slate-50 text-slate-600"><tr><th class="p-3">Hora</th><th class="p-3">Venta</th><th class="p-3">Método</th><th class="p-3">Total</th><th class="p-3">Detalle</th></tr></thead><tbody id="filas" class="divide-y"></tbody></table></div></section>
+  </main>
+  <div id="modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 p-4"><section class="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-xl"><div class="mb-4 flex items-center justify-between"><h2 class="text-lg font-bold">Detalle de venta</h2><button id="cerrarModal" class="rounded px-3 py-1 text-xl">×</button></div><div id="detalle"></div></section></div>
+  <script>
+    const $ = (selector) => document.querySelector(selector);
+    let ventas = [];
+    const metodos = ['Efectivo', 'Nequi', 'Bancolombia', 'Datáfono'];
+    const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+    function fechaLocalISO() { const hoy = new Date(); return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`; }
+    function mostrarError(texto) { $('#error').textContent = texto || ''; $('#error').classList.toggle('hidden', !texto); }
+    async function cargarReporte() {
+      mostrarError('');
+      const [anio, mes, dia] = $('#fecha').value.split('-').map(Number);
+      if (!anio || !mes || !dia) { mostrarError('Selecciona una fecha válida.'); return; }
+      const desde = new Date(anio, mes - 1, dia).toISOString();
+      const hasta = new Date(anio, mes - 1, dia + 1).toISOString();
+      const { data, error } = await supabaseClient.from('ventas').select('id,fecha,total,metodo_pago,detalle_ventas(id,cantidad,subtotal,productos(nombre,precio_costo))').gte('fecha', desde).lt('fecha', hasta).order('fecha', { ascending: false });
+      if (error) throw error;
+      ventas = data || [];
+      dibujarReporte();
+    }
+    function dibujarReporte() {
+      let total = 0;
+      let ganancia = 0;
+      const porMetodo = Object.fromEntries(metodos.map((metodo) => [metodo, 0]));
+      ventas.forEach((venta) => {
+        total += Number(venta.total);
+        if (Object.hasOwn(porMetodo, venta.metodo_pago)) porMetodo[venta.metodo_pago] += Number(venta.total);
+        (venta.detalle_ventas || []).forEach((linea) => { ganancia += Number(linea.subtotal) - Number(linea.productos?.precio_costo || 0) * Number(linea.cantidad); });
+      });
+      $('#totalVendido').textContent = formatearCOP(total);
+      $('#ganancia').textContent = formatearCOP(ganancia);
+      $('#mEfectivo').textContent = formatearCOP(porMetodo.Efectivo);
+      $('#mNequi').textContent = formatearCOP(porMetodo.Nequi);
+      $('#mBancolombia').textContent = formatearCOP(porMetodo.Bancolombia);
+      $('#mDatafono').textContent = formatearCOP(porMetodo['Datáfono']);
+      $('#filas').innerHTML = ventas.map((venta) => `<tr><td class="p-3">${new Date(venta.fecha).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}</td><td class="p-3 font-mono text-xs">${escapeHtml(venta.id.slice(0, 8))}</td><td class="p-3">${escapeHtml(venta.metodo_pago)}</td><td class="p-3 font-semibold">${formatearCOP(venta.total)}</td><td class="p-3"><button data-id="${escapeHtml(venta.id)}" class="rounded-lg border border-teal-700 px-3 py-1.5 font-medium text-teal-800 hover:bg-teal-50">Ver detalle</button></td></tr>`).join('') || '<tr><td colspan="5" class="p-6 text-center text-slate-500">No hay ventas en esta fecha.</td></tr>';
+      $('#filas').querySelectorAll('button').forEach((boton) => boton.addEventListener('click', () => verDetalle(boton.dataset.id)));
+    }
+    function verDetalle(id) {
+      const venta = ventas.find((item) => item.id === id);
+      if (!venta) return;
+      const lineas = venta.detalle_ventas || [];
+      $('#detalle').innerHTML = `<p class="mb-3 text-sm text-slate-500">${new Date(venta.fecha).toLocaleString('es-CO')} · ${escapeHtml(venta.metodo_pago)}</p><div class="divide-y">${lineas.map((linea) => `<div class="flex justify-between gap-3 py-3"><span>${Number(linea.cantidad)} × ${escapeHtml(linea.productos?.nombre || 'Producto eliminado')}</span><strong>${formatearCOP(linea.subtotal)}</strong></div>`).join('')}</div><div class="mt-3 flex justify-between border-t pt-3 font-bold"><span>Total</span><span>${formatearCOP(venta.total)}</span></div>`;
+      $('#modal').classList.remove('hidden'); $('#modal').classList.add('flex');
+    }
+    $('#fecha').addEventListener('change', () => cargarReporte().catch((error) => mostrarError(error.message)));
+    $('#cerrarModal').addEventListener('click', () => { $('#modal').classList.add('hidden'); $('#modal').classList.remove('flex'); });
+    $('#modal').addEventListener('click', (event) => { if (event.target === $('#modal')) $('#cerrarModal').click(); });
+    $('#salir').addEventListener('click', async () => { try { await cerrarSesion(); location.href = './index.html'; } catch (error) { mostrarError(error.message); } });
+    document.addEventListener('DOMContentLoaded', async () => {
+      try {
+        if (!await verificarSesion()) { location.replace('./index.html'); return; }
+        $('#fecha').value = fechaLocalISO();
+        $('#barra').classList.remove('hidden'); $('#app').classList.remove('hidden');
+        await cargarReporte();
+      } catch (error) { mostrarError(`Error al cargar el reporte: ${error.message}`); $('#app').classList.remove('hidden'); }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f766e">
+  <title>Caja | Tienda El Edén</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./config.js"></script>
+  <style>
+    @media print {
+      body * { visibility: hidden !important; }
+      #recibo, #recibo * { visibility: visible !important; }
+      #recibo { display: block !important; position: absolute; inset: 0 auto auto 0; width: 72mm; margin: 0; padding: 3mm; color: #000; background: #fff; font: 12px monospace; }
+      #recibo button { display: none !important; }
+      @page { size: 80mm auto; margin: 3mm; }
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-slate-100 text-slate-800">
+  <header id="barra" class="hidden bg-teal-800 text-white shadow">
+    <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <a href="./index.html" class="text-lg font-bold">Tienda El Edén</a>
+      <nav class="flex flex-wrap items-center gap-2 text-sm">
+        <a class="rounded bg-teal-700 px-3 py-2 font-semibold" href="./index.html">Caja</a>
+        <a class="rounded px-3 py-2 hover:bg-teal-700" href="./inventario.html">Inventario</a>
+        <a class="rounded px-3 py-2 hover:bg-teal-700" href="./reportes.html">Cierre de Caja</a>
+        <button id="salir" class="rounded bg-white/10 px-3 py-2 hover:bg-white/20">Salir</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="login" class="mx-auto hidden max-w-md px-4 py-16">
+    <section class="rounded-2xl bg-white p-8 shadow-lg">
+      <p class="mb-2 text-sm font-semibold uppercase tracking-wide text-teal-700">Tienda El Edén</p>
+      <h1 class="mb-6 text-2xl font-bold">Iniciar sesión</h1>
+      <form id="formLogin" class="space-y-4">
+        <label class="block text-sm font-medium">Correo electrónico
+          <input id="correo" type="email" autocomplete="username" required class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" placeholder="usuario@tienda.com">
+        </label>
+        <label class="block text-sm font-medium">Contraseña
+          <input id="contrasena" type="password" autocomplete="current-password" required class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
+        </label>
+        <p id="errorLogin" class="hidden text-sm text-red-700" role="alert"></p>
+        <button class="w-full rounded-lg bg-teal-700 px-4 py-3 font-semibold text-white hover:bg-teal-800">Entrar</button>
+      </form>
+      <p class="mt-5 text-xs text-slate-500">Las cuentas se administran desde Supabase Auth.</p>
+    </section>
+  </main>
+
+  <main id="app" class="mx-auto hidden max-w-7xl p-4 lg:p-6">
+    <div class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <section>
+        <div class="mb-4 flex flex-col gap-3 sm:flex-row">
+          <input id="busqueda" type="search" autocomplete="off" placeholder="Buscar por nombre o código de barras…" class="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 shadow-sm focus:border-teal-600 focus:outline-none">
+          <button id="recargar" class="rounded-xl bg-white px-4 py-3 font-semibold shadow-sm hover:bg-slate-50">Actualizar</button>
+        </div>
+        <div id="estadoProductos" class="mb-3 text-sm text-slate-500"></div>
+        <div id="productos" class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4"></div>
+      </section>
+
+      <aside class="h-fit rounded-2xl bg-white p-4 shadow-lg lg:sticky lg:top-4">
+        <div class="mb-3 flex items-center justify-between">
+          <h2 class="text-xl font-bold">Carrito</h2>
+          <button id="vaciar" class="text-sm font-medium text-red-700 hover:underline">Vaciar</button>
+        </div>
+        <div id="carrito" class="max-h-[42vh] space-y-3 overflow-y-auto border-y border-slate-100 py-3"></div>
+        <div class="flex justify-between py-4 text-xl font-bold"><span>Total</span><span id="total">$ 0</span></div>
+        <label class="mb-3 block text-sm font-medium">Método de pago
+          <select id="metodoPago" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2">
+            <option>Efectivo</option><option>Nequi</option><option>Bancolombia</option><option>Datáfono</option>
+          </select>
+        </label>
+        <div id="grupoEfectivo" class="mb-4">
+          <label class="block text-sm font-medium">Recibido
+            <input id="recibido" type="number" min="0" step="1" inputmode="numeric" placeholder="Valor recibido" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
+          </label>
+          <p class="mt-2 text-sm">Vueltas: <strong id="vueltas">$ 0</strong></p>
+        </div>
+        <p id="errorCobro" class="mb-3 hidden text-sm text-red-700" role="alert"></p>
+        <button id="cobrar" class="w-full rounded-xl bg-teal-700 px-4 py-3 font-bold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">Cobrar</button>
+      </aside>
+    </div>
+  </main>
+
+  <div id="modalRecibo" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 p-4">
+    <div class="max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-xl bg-white p-5 shadow-2xl">
+      <div id="recibo" class="text-sm"></div>
+      <div class="mt-5 flex gap-3 print:hidden">
+        <button id="imprimir" class="flex-1 rounded-lg bg-teal-700 px-4 py-2 font-semibold text-white">Imprimir recibo</button>
+        <button id="cerrarRecibo" class="rounded-lg border border-slate-300 px-4 py-2">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (selector) => document.querySelector(selector);
+    let productos = [];
+    let carrito = new Map();
+    const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+    const totalCarrito = () => [...carrito.values()].reduce((suma, item) => suma + Number(item.precio_venta) * item.cantidad, 0);
+
+    function mostrarError(elemento, mensaje) {
+      elemento.textContent = mensaje;
+      elemento.classList.toggle('hidden', !mensaje);
+    }
+
+    async function cargarProductos() {
+      $('#estadoProductos').textContent = 'Cargando productos…';
+      const { data, error } = await supabaseClient.from('productos').select('id,codigo,nombre,precio_venta,stock').order('nombre');
+      if (error) throw error;
+      productos = data || [];
+      dibujarProductos();
+    }
+
+    function dibujarProductos() {
+      const consulta = $('#busqueda').value.trim().toLocaleLowerCase('es-CO');
+      const visibles = productos.filter((p) => `${p.nombre} ${p.codigo}`.toLocaleLowerCase('es-CO').includes(consulta));
+      $('#estadoProductos').textContent = `${visibles.length} producto(s)`;
+      $('#productos').innerHTML = visibles.map((p) => {
+        const sinStock = Number(p.stock) === 0;
+        const bajo = Number(p.stock) <= 2;
+        return `<button data-producto="${escapeHtml(p.id)}" ${sinStock ? 'disabled' : ''} class="relative rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-teal-500 hover:shadow disabled:cursor-not-allowed disabled:opacity-50">
+          <span class="absolute right-2 top-2 rounded-full px-2 py-1 text-xs font-bold ${bajo ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}">${bajo ? 'Stock: ' : 'Disp: '}${Number(p.stock)}</span>
+          <span class="mt-6 block line-clamp-2 min-h-10 font-semibold">${escapeHtml(p.nombre)}</span><span class="mt-2 block text-lg font-bold text-teal-800">${formatearCOP(p.precio_venta)}</span><span class="mt-1 block text-xs text-slate-500">${escapeHtml(p.codigo)}</span>
+        </button>`;
+      }).join('') || '<p class="col-span-full rounded-xl bg-white p-6 text-center text-slate-500">No se encontraron productos.</p>';
+      $('#productos').querySelectorAll('[data-producto]').forEach((boton) => boton.addEventListener('click', () => agregarProducto(boton.dataset.producto)));
+    }
+
+    function agregarProducto(id) {
+      const producto = productos.find((p) => p.id === id);
+      if (!producto || Number(producto.stock) === 0) return;
+      const actual = carrito.get(id);
+      if ((actual?.cantidad || 0) >= Number(producto.stock)) {
+        mostrarError($('#errorCobro'), `Stock insuficiente para ${producto.nombre}.`);
+        return;
+      }
+      carrito.set(id, { ...producto, cantidad: (actual?.cantidad || 0) + 1 });
+      mostrarError($('#errorCobro'), '');
+      dibujarCarrito();
+    }
+
+    function dibujarCarrito() {
+      const lineas = [...carrito.values()];
+      $('#carrito').innerHTML = lineas.length ? lineas.map((item) => `<div class="flex items-center justify-between gap-2">
+        <div class="min-w-0 flex-1"><p class="truncate font-medium">${escapeHtml(item.nombre)}</p><p class="text-xs text-slate-500">${formatearCOP(item.precio_venta)} c/u</p></div>
+        <div class="flex items-center gap-1"><button data-accion="menos" data-id="${escapeHtml(item.id)}" class="h-8 w-8 rounded border">−</button><span class="w-6 text-center">${item.cantidad}</span><button data-accion="mas" data-id="${escapeHtml(item.id)}" class="h-8 w-8 rounded border">+</button><button data-accion="eliminar" data-id="${escapeHtml(item.id)}" aria-label="Eliminar" class="px-1 text-red-700">×</button></div>
+      </div>`).join('') : '<p class="py-4 text-center text-sm text-slate-500">Agrega productos para iniciar la venta.</p>';
+      $('#carrito').querySelectorAll('[data-accion]').forEach((boton) => boton.addEventListener('click', () => {
+        const item = carrito.get(boton.dataset.id);
+        if (!item) return;
+        if (boton.dataset.accion === 'eliminar' || (boton.dataset.accion === 'menos' && item.cantidad === 1)) carrito.delete(item.id);
+        else if (boton.dataset.accion === 'menos') item.cantidad -= 1;
+        else if (item.cantidad < Number(item.stock)) item.cantidad += 1;
+        dibujarCarrito();
+      }));
+      const total = totalCarrito();
+      $('#total').textContent = formatearCOP(total);
+      $('#vueltas').textContent = formatearCOP(Math.max(0, Number($('#recibido').value || 0) - total));
+      $('#cobrar').disabled = lineas.length === 0;
+    }
+
+    function actualizarPago() {
+      const efectivo = $('#metodoPago').value === 'Efectivo';
+      $('#grupoEfectivo').classList.toggle('hidden', !efectivo);
+      $('#vueltas').textContent = formatearCOP(Math.max(0, Number($('#recibido').value || 0) - totalCarrito()));
+    }
+
+    function abrirRecibo(ventaId, fecha, lineas, total, metodo) {
+      $('#recibo').innerHTML = `<div class="text-center"><h2 class="text-lg font-bold">TIENDA EL EDÉN</h2><p>Comprobante de venta</p></div><hr class="my-2 border-dashed"><p>Venta: ${escapeHtml(ventaId)}</p><p>Fecha: ${escapeHtml(fecha.toLocaleString('es-CO'))}</p><p>Pago: ${escapeHtml(metodo)}</p><hr class="my-2 border-dashed">${lineas.map((item) => `<div class="flex justify-between gap-2"><span>${item.cantidad} x ${escapeHtml(item.nombre)}</span><span>${formatearCOP(item.precio_venta * item.cantidad)}</span></div>`).join('')}<hr class="my-2 border-dashed"><div class="flex justify-between text-base font-bold"><span>TOTAL</span><span>${formatearCOP(total)}</span></div><p class="mt-4 text-center">¡Gracias por tu compra!</p>`;
+      $('#modalRecibo').classList.remove('hidden');
+      $('#modalRecibo').classList.add('flex');
+    }
+
+    $('#formLogin').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const boton = event.submitter;
+      boton.disabled = true;
+      mostrarError($('#errorLogin'), '');
+      try {
+        const { error } = await supabaseClient.auth.signInWithPassword({ email: $('#correo').value.trim(), password: $('#contrasena').value });
+        if (error) throw error;
+        await iniciarApp();
+      } catch (error) { mostrarError($('#errorLogin'), error.message || 'No fue posible iniciar sesión.'); }
+      finally { boton.disabled = false; }
+    });
+
+    async function iniciarApp() {
+      const sesion = await verificarSesion();
+      if (!sesion) {
+        $('#login').classList.remove('hidden');
+        $('#barra').classList.add('hidden');
+        $('#app').classList.add('hidden');
+        return;
+      }
+      $('#login').classList.add('hidden');
+      $('#barra').classList.remove('hidden');
+      $('#app').classList.remove('hidden');
+      await cargarProductos();
+      dibujarCarrito();
+    }
+
+    $('#busqueda').addEventListener('input', dibujarProductos);
+    $('#busqueda').addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      const codigo = $('#busqueda').value.trim();
+      const exacto = productos.find((p) => p.codigo === codigo);
+      if (exacto) { event.preventDefault(); agregarProducto(exacto.id); $('#busqueda').value = ''; dibujarProductos(); }
+    });
+    $('#recargar').addEventListener('click', () => cargarProductos().catch((error) => mostrarError($('#estadoProductos'), error.message)));
+    $('#vaciar').addEventListener('click', () => { carrito.clear(); dibujarCarrito(); });
+    $('#metodoPago').addEventListener('change', actualizarPago);
+    $('#recibido').addEventListener('input', actualizarPago);
+    $('#cobrar').addEventListener('click', async () => {
+      const total = totalCarrito();
+      const metodo = $('#metodoPago').value;
+      if (metodo === 'Efectivo' && Number($('#recibido').value) < total) {
+        mostrarError($('#errorCobro'), 'El valor recibido debe cubrir el total.'); return;
+      }
+      const lineas = [...carrito.values()].map((item) => ({ ...item }));
+      const boton = $('#cobrar');
+      boton.disabled = true;
+      mostrarError($('#errorCobro'), '');
+      try {
+        const { data, error } = await supabaseClient.rpc('registrar_venta', { p_metodo_pago: metodo, p_items: lineas.map((item) => ({ producto_id: item.id, cantidad: item.cantidad })) });
+        if (error) throw error;
+        const fecha = new Date();
+        carrito.clear();
+        $('#recibido').value = '';
+        dibujarCarrito();
+        await cargarProductos();
+        abrirRecibo(data, fecha, lineas, total, metodo);
+      } catch (error) { mostrarError($('#errorCobro'), error.message || 'No se pudo registrar la venta.'); }
+      finally { boton.disabled = carrito.size === 0; }
+    });
+    $('#salir').addEventListener('click', async () => { try { await cerrarSesion(); location.reload(); } catch (error) { alert(error.message); } });
+    $('#imprimir').addEventListener('click', () => window.print());
+    $('#cerrarRecibo').addEventListener('click', () => { $('#modalRecibo').classList.add('hidden'); $('#modalRecibo').classList.remove('flex'); });
+    document.addEventListener('DOMContentLoaded', () => iniciarApp().catch((error) => {
+      $('#login').classList.remove('hidden');
+      mostrarError($('#errorLogin'), `Error de configuración o conexión: ${error.message}`);
+    }));
+  </script>
+</body>
+</html>

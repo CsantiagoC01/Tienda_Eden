@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inventario | Tienda El Edén</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./config.js"></script>
+</head>
+<body class="min-h-screen bg-slate-100 text-slate-800">
+  <header id="barra" class="hidden bg-teal-800 text-white shadow"><div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3"><a class="text-lg font-bold" href="./index.html">Tienda El Edén</a><nav class="flex flex-wrap items-center gap-2 text-sm"><a class="rounded px-3 py-2 hover:bg-teal-700" href="./index.html">Caja</a><a class="rounded bg-teal-700 px-3 py-2 font-semibold" href="./inventario.html">Inventario</a><a class="rounded px-3 py-2 hover:bg-teal-700" href="./reportes.html">Cierre de Caja</a><button id="salir" class="rounded bg-white/10 px-3 py-2">Salir</button></nav></div></header>
+  <main id="app" class="mx-auto hidden max-w-7xl space-y-6 p-4 lg:p-6">
+    <h1 class="text-2xl font-bold">Inventario</h1>
+    <section class="rounded-2xl bg-white p-5 shadow-sm"><h2 class="mb-4 text-lg font-bold">Agregar producto</h2>
+      <form id="formProducto" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <label class="text-sm font-medium">Código<input id="codigo" required class="mt-1 w-full rounded-lg border px-3 py-2"></label>
+        <label class="text-sm font-medium">Nombre<input id="nombre" required class="mt-1 w-full rounded-lg border px-3 py-2"></label>
+        <label class="text-sm font-medium">Precio de costo<input id="costo" type="number" min="0" step="1" required class="mt-1 w-full rounded-lg border px-3 py-2"></label>
+        <label class="text-sm font-medium">Precio de venta<input id="precio" type="number" min="0" step="1" required class="mt-1 w-full rounded-lg border px-3 py-2"></label>
+        <label class="text-sm font-medium">Stock inicial<input id="stockInicial" type="number" min="0" step="1" value="0" required class="mt-1 w-full rounded-lg border px-3 py-2"></label>
+        <div class="sm:col-span-2 lg:col-span-5"><button class="rounded-lg bg-teal-700 px-5 py-2 font-semibold text-white hover:bg-teal-800">Guardar producto</button></div>
+      </form>
+      <p id="mensaje" class="mt-3 hidden text-sm" role="status"></p>
+    </section>
+    <section class="rounded-2xl bg-white p-5 shadow-sm">
+      <div class="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><h2 class="text-lg font-bold">Productos</h2><input id="busqueda" type="search" placeholder="Buscar por nombre o código" class="rounded-lg border px-3 py-2 sm:w-80"></div>
+      <div class="overflow-x-auto"><table class="w-full min-w-[760px] text-left text-sm"><thead class="bg-slate-50 text-slate-600"><tr><th class="p-3">Código / Nombre</th><th class="p-3">Costo</th><th class="p-3">Venta</th><th class="p-3">Stock</th><th class="p-3">Entrada</th><th class="p-3">Acciones</th></tr></thead><tbody id="filas" class="divide-y"></tbody></table></div>
+    </section>
+  </main>
+  <script>
+    const $ = (selector) => document.querySelector(selector);
+    let productos = [];
+    const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+    function mensaje(texto, error = false) { $('#mensaje').textContent = texto; $('#mensaje').className = `mt-3 text-sm ${error ? 'text-red-700' : 'text-emerald-700'}`; }
+    async function cargar() {
+      const { data, error } = await supabaseClient.from('productos').select('*').order('nombre');
+      if (error) throw error;
+      productos = data || [];
+      dibujar();
+    }
+    function dibujar() {
+      const q = $('#busqueda').value.trim().toLocaleLowerCase('es-CO');
+      const lista = productos.filter((p) => `${p.nombre} ${p.codigo}`.toLocaleLowerCase('es-CO').includes(q));
+      $('#filas').innerHTML = lista.map((p) => `<tr data-id="${escapeHtml(p.id)}"><td class="p-3"><span class="block font-semibold">${escapeHtml(p.nombre)}</span><span class="text-xs text-slate-500">${escapeHtml(p.codigo)}</span></td><td class="p-3"><input data-campo="precio_costo" type="number" min="0" step="1" value="${Number(p.precio_costo)}" class="w-28 rounded border px-2 py-1"></td><td class="p-3"><input data-campo="precio_venta" type="number" min="0" step="1" value="${Number(p.precio_venta)}" class="w-28 rounded border px-2 py-1"></td><td class="p-3"><input data-campo="stock" type="number" min="0" step="1" value="${Number(p.stock)}" class="w-20 rounded border px-2 py-1"></td><td class="p-3"><input data-campo="entrada" type="number" min="1" step="1" placeholder="Unid." class="w-20 rounded border px-2 py-1"></td><td class="whitespace-nowrap p-3"><button data-accion="guardar" class="rounded bg-teal-700 px-3 py-1.5 font-medium text-white">Guardar</button> <button data-accion="sumar" class="rounded border border-teal-700 px-3 py-1.5 font-medium text-teal-800">Sumar</button></td></tr>`).join('') || '<tr><td colspan="6" class="p-6 text-center text-slate-500">No hay productos.</td></tr>';
+      $('#filas').querySelectorAll('button').forEach((button) => button.addEventListener('click', () => guardarFila(button.closest('tr'), button.dataset.accion)));
+    }
+    async function guardarFila(fila, accion) {
+      const id = fila.dataset.id;
+      const valores = Object.fromEntries([...fila.querySelectorAll('[data-campo]')].map((input) => [input.dataset.campo, input.value]));
+      try {
+        let cambio;
+        if (accion === 'sumar') {
+          const entrada = Number(valores.entrada);
+          if (!Number.isInteger(entrada) || entrada < 1) throw new Error('Indica una cantidad entera mayor que cero para sumar.');
+          const actual = productos.find((p) => p.id === id);
+          cambio = { stock: Number(actual.stock) + entrada };
+        } else {
+          cambio = { precio_costo: Number(valores.precio_costo), precio_venta: Number(valores.precio_venta), stock: Number(valores.stock) };
+          if (Object.values(cambio).some((n) => !Number.isFinite(n) || n < 0) || !Number.isInteger(cambio.stock)) throw new Error('Revisa precios y stock: deben ser números válidos no negativos.');
+        }
+        const { error } = await supabaseClient.from('productos').update(cambio).eq('id', id);
+        if (error) throw error;
+        mensaje(accion === 'sumar' ? 'Mercancía sumada al inventario.' : 'Producto actualizado.');
+        await cargar();
+      } catch (error) { mensaje(error.message || 'No fue posible actualizar el producto.', true); }
+    }
+    $('#formProducto').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const producto = { codigo: $('#codigo').value.trim(), nombre: $('#nombre').value.trim(), precio_costo: Number($('#costo').value), precio_venta: Number($('#precio').value), stock: Number($('#stockInicial').value) };
+      if (!producto.codigo || !producto.nombre || Object.values([producto.precio_costo, producto.precio_venta, producto.stock]).some((n) => !Number.isFinite(n) || n < 0) || !Number.isInteger(producto.stock)) { mensaje('Completa los datos con precios y stock válidos.', true); return; }
+      try {
+        const { error } = await supabaseClient.from('productos').insert(producto);
+        if (error) throw error;
+        event.target.reset();
+        $('#stockInicial').value = '0';
+        mensaje('Producto creado.');
+        await cargar();
+      } catch (error) { mensaje(error.message || 'No fue posible crear el producto.', true); }
+    });
+    $('#busqueda').addEventListener('input', dibujar);
+    $('#salir').addEventListener('click', async () => { try { await cerrarSesion(); location.href = './index.html'; } catch (error) { mensaje(error.message, true); } });
+    document.addEventListener('DOMContentLoaded', async () => {
+      try {
+        if (!await verificarSesion()) { location.replace('./index.html'); return; }
+        $('#barra').classList.remove('hidden'); $('#app').classList.remove('hidden');
+        await cargar();
+      } catch (error) { document.body.insertAdjacentHTML('beforeend', `<p class="m-6 text-red-700">Error de conexión: ${escapeHtml(error.message)}</p>`); }
+    });
+  </script>
+</body>
+</html>
